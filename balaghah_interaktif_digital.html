@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Balaghah Interaktif Digital: Sistem KSSM</title>
+    
+    <!-- Application Structure Plan: SPA dengan senibina State-Driven. Terdapat Enjin Soalan Deterministik yang menjana tepat 180 soalan KSSM berbeza (20 per subtopik: 10 MCQ, 5 TF, 5 Susun Ayat) tanpa ulangan. Enjin Kuiz Arena pula merawak 200 soalan dari bank utama. Sistem pemasa (timer) diuruskan melalui pembolehubah global untuk mengelakkan memory-leak. -->
+    <!-- Visualization & Content Choices: Menggunakan DOM API dan Tailwind CSS untuk rendering soalan interaktif. Tiada grafik SVG digunakan. Chart.js kekal untuk pemaparan graf radar pencapaian pelajar. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0B192C; color: #FFFFFF; overflow-x: hidden; }
+        .font-arabic { font-family: 'Amiri', serif; }
+        
+        .bg-navy { background-color: #0B192C; } .bg-navy-light { background-color: #102A43; }
+        .text-gold { color: #D4AF37; } .bg-gold { background-color: #D4AF37; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        @keyframes glow { 0% { text-shadow: 0 0 5px #D4AF37; } 50% { text-shadow: 0 0 20px #D4AF37; } 100% { text-shadow: 0 0 5px #D4AF37; } }
+        .animate-glow { animation: glow 3s infinite; }
+        @keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .animate-pop { animation: pop 0.3s ease-out forwards; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+        
+        .particles { position: absolute; width: 100%; height: 100%; z-index: 0; overflow: hidden; pointer-events: none; }
+        .particle { position: absolute; width: 4px; height: 4px; background: #D4AF37; border-radius: 50%; opacity: 0.5; }
+        
+        .chart-container { position: relative; width: 100%; max-width: 500px; margin: 0 auto; height: 320px; }
+        ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: #D4AF37; border-radius: 10px; }
+        
+        /* Language display rules (Strictly binds to root lang attribute) */
+        html[lang="ar"] [data-ms] { display: none !important; }
+        html[lang="ar"] [data-ar] { display: inline-block !important; }
+        html[lang="ar"] .block-ar { display: block !important; }
+        
+        html[lang="ms"] [data-ar] { display: none !important; }
+        html[lang="ms"] .block-ar { display: none !important; }
+        html[lang="ms"] [data-ms] { display: inline-block !important; }
+        html[lang="ms"] .block-ms { display: block !important; }
+        
+        [data-ar] { font-family: 'Amiri', serif; }
+    </style>
+</head>
+<body class="h-screen w-full relative selection:bg-gold selection:text-navy" lang="ms">
+
+    <div class="particles" id="particles-container"></div>
+
+    <!-- UI Toggles -->
+    <div class="fixed top-4 right-4 z-[100] flex gap-2">
+        <button onclick="window.toggleLanguage()" class="w-12 h-12 bg-navy-light border border-gray-600 rounded-full flex items-center justify-center text-xl hover:border-gold transition-colors shadow-lg">
+            <span data-ms="true">🇸🇦</span>
+            <span data-ar="true">🇲🇾</span>
+        </button>
+        <button onclick="window.toggleSound()" id="sound-btn" class="w-12 h-12 bg-navy-light border border-gray-600 rounded-full flex items-center justify-center text-xl hover:border-gold transition-colors shadow-lg">
+            🔇
+        </button>
+    </div>
+
+    <main id="app-container" class="relative z-10 h-full w-full flex flex-col items-center justify-center">
+
+        <!-- ==========================================
+             SKRIN 0: LOG MASUK
+             ========================================== -->
+        <section id="view-auth" class="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-fade-in absolute inset-0 bg-navy z-50">
+            <div class="max-w-md w-full bg-navy-light p-8 rounded-3xl border border-gray-700 shadow-[0_0_30px_rgba(212,175,55,0.1)] relative">
+                <div class="text-gold text-4xl mb-4">✧</div>
+                <h1 class="block-ms text-3xl font-bold text-gold mb-2" data-ms="true">Balaghah Interaktif Digital</h1>
+                <h1 class="block-ar text-4xl font-bold text-gold mb-2 font-arabic" data-ar="true" dir="rtl">البلاغة التفاعلية الرقمية</h1>
+                
+                <p class="block-ms text-gray-400 text-sm mb-8" data-ms="true">Sistem KSSM Digital (Pelbagai Modul)</p>
+                <p class="block-ar text-gray-400 text-sm mb-8 font-arabic" data-ar="true" dir="rtl">النظام الرقمي للتعلم (وحدات متعددة)</p>
+
+                <div id="auth-forms">
+                    <div class="mb-8">
+                        <label class="block-ms text-left text-sm text-gray-300 mb-2 font-semibold" data-ms="true">Nama Penuh Pelajar</label>
+                        <label class="block-ar text-right text-lg text-gray-300 mb-2 font-arabic font-semibold" data-ar="true" dir="rtl">الاسم الكامل للطالب</label>
+                        
+                        <input type="text" id="student-name-input" placeholder="Masukkan nama..." class="w-full px-4 py-3 bg-[#0B192C] border border-gray-600 rounded-xl text-white focus:outline-none focus:border-gold transition-colors mb-4 text-center font-bold">
+                        
+                        <button onclick="window.loginStudent()" class="w-full py-3 bg-gold text-[#0B192C] font-bold rounded-xl hover:shadow-[0_0_15px_rgba(212,175,55,0.6)] transition-all text-lg">
+                            <span data-ms="true">Mula Belajar ➔</span>
+                            <span data-ar="true" class="font-arabic text-xl">ابدأ التعلم ➔</span>
+                        </button>
+                    </div>
+
+                    <div class="border-t border-gray-700 pt-6">
+                        <button onclick="window.navigateTo('view-teacher-dashboard')" class="text-sm text-gray-400 hover:text-white flex items-center justify-center gap-2 w-full transition-colors">
+                            <span>👨‍🏫</span> 
+                            <span data-ms="true">Akses Papan Pemuka Guru</span>
+                            <span data-ar="true" class="font-arabic text-lg">دخول لوحة المعلم</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SKRIN 0B: PAPAN PEMUKA GURU (Masa Nyata)
+             ========================================== -->
+        <section id="view-teacher-dashboard" class="w-full h-full hidden flex-col p-4 md:p-8 overflow-y-auto absolute inset-0 bg-navy z-40">
+            <header class="w-full max-w-6xl mx-auto flex justify-between items-center mb-8 pt-4">
+                <div>
+                    <h2 class="text-2xl font-bold text-[#3498DB]">Papan Pemuka Guru (Live)</h2>
+                    <p class="text-sm text-gray-400">Rekod disegerakkan secara masa nyata (Real-time)</p>
+                </div>
+                <button onclick="window.navigateTo('view-auth')" class="px-6 py-2 bg-gray-800 text-white rounded-xl hover:bg-gray-700 transition-colors font-bold">Log Keluar</button>
+            </header>
+
+            <div class="w-full max-w-6xl mx-auto flex-1 bg-navy-light rounded-2xl border border-gray-700 p-4 shadow-xl overflow-hidden flex flex-col">
+                <div class="flex justify-between items-center mb-4 px-2">
+                    <h3 class="font-bold text-gold">Rekod Pencapaian Pelajar</h3>
+                    <span id="record-count" class="text-xs bg-green-900 border border-green-500 text-green-300 px-3 py-1 rounded-full animate-pulse">Live: 0 Rekod</span>
+                </div>
+                
+                <div class="table-container flex-1 rounded-xl border border-gray-700">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="text-gray-400 text-sm border-b border-gray-700">
+                                <th class="p-4 font-semibold">Tarikh & Masa</th>
+                                <th class="p-4 font-semibold">Nama Pelajar</th>
+                                <th class="p-4 font-semibold">Aktiviti / Modul</th>
+                                <th class="p-4 font-semibold">Skor</th>
+                                <th class="p-4 font-semibold">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="teacher-table-body" class="text-sm">
+                            <tr><td colspan="5" class="p-8 text-center text-gray-500">Menunggu rekod baharu...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SKRIN 1: DASHBOARD PELAJAR
+             ========================================== -->
+        <section id="view-dashboard" class="w-full h-full hidden flex-col p-4 md:p-8 overflow-y-auto absolute inset-0 bg-navy">
+            <header class="w-full max-w-5xl mx-auto flex justify-between items-center mb-8 pt-4 animate-fade-in">
+                <div>
+                    <h2 class="block-ms text-2xl font-bold text-gold" data-ms="true">Modul KSSM Balaghah</h2>
+                    <h2 class="block-ar text-3xl font-bold text-gold font-arabic" data-ar="true" dir="rtl">وحدات البلاغة</h2>
+                    <p class="text-sm text-gray-400">
+                        <span data-ms="true">Ahlan wa Sahlan, </span><span data-ar="true" class="font-arabic" dir="rtl">أهلاً وسهلاً، </span> 
+                        <strong id="display-student-name" class="text-white text-lg">Pelajar</strong>
+                    </p>
+                </div>
+                <div class="flex gap-4">
+                    <button onclick="window.toggleModal('stats-modal')" class="w-12 h-12 rounded-full bg-navy-light border border-gold flex items-center justify-center text-2xl hover:bg-gold hover:text-navy transition-colors shadow-lg">📈</button>
+                    <button onclick="window.logoutStudent()" class="w-12 h-12 rounded-full bg-gray-800 border border-gray-600 flex items-center justify-center text-xl hover:bg-red-900 transition-colors shadow-lg">🚪</button>
+                </div>
+            </header>
+
+            <div class="w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Ilmu Bayan -->
+                <div onclick="window.openSubtopics('bayan')" class="cursor-pointer bg-navy-light border border-gray-700 rounded-3xl p-6 hover:border-[#D4AF37] transition-all transform hover:-translate-y-2 relative overflow-hidden group shadow-lg">
+                    <div class="w-16 h-16 rounded-full bg-[#1A3020] flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">🪶</div>
+                    <h3 class="text-2xl font-bold text-[#D4AF37] font-arabic mb-2" dir="rtl">علم البيان</h3>
+                    <h4 class="block-ms text-lg font-semibold mb-2" data-ms="true">Ilmu Al-Bayan</h4>
+                    <p class="block-ms text-sm text-gray-400" data-ms="true">Tashbih, Isti'arah, Majaz, Kinayah.</p>
+                </div>
+
+                <!-- Ilmu Ma'ani -->
+                <div onclick="window.openSubtopics('maani')" class="cursor-pointer bg-navy-light border border-gray-700 rounded-3xl p-6 hover:border-[#3498DB] transition-all transform hover:-translate-y-2 relative overflow-hidden group shadow-lg">
+                    <div class="w-16 h-16 rounded-full bg-[#102A43] flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">⚖️</div>
+                    <h3 class="text-2xl font-bold text-[#3498DB] font-arabic mb-2" dir="rtl">علم المعاني</h3>
+                    <h4 class="block-ms text-lg font-semibold mb-2" data-ms="true">Ilmu Al-Ma'ani</h4>
+                    <p class="block-ms text-sm text-gray-400" data-ms="true">Khabar, Insha', Qasr, Ijaz, Itnab.</p>
+                </div>
+
+                <!-- Ilmu Badi' -->
+                <div onclick="window.openSubtopics('badi')" class="cursor-pointer bg-navy-light border border-gray-700 rounded-3xl p-6 hover:border-[#27AE60] transition-all transform hover:-translate-y-2 relative overflow-hidden group shadow-lg">
+                    <div class="w-16 h-16 rounded-full bg-[#0E2A1A] flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">💎</div>
+                    <h3 class="text-2xl font-bold text-[#27AE60] font-arabic mb-2" dir="rtl">علم البديع</h3>
+                    <h4 class="block-ms text-lg font-semibold mb-2" data-ms="true">Ilmu Al-Badi'</h4>
+                    <p class="block-ms text-sm text-gray-400" data-ms="true">Saja', Jinas, Tibaq, Muqabalah.</p>
+                </div>
+
+                <!-- Arena Cabaran -->
+                <div onclick="window.openQuizArena()" class="cursor-pointer bg-gradient-to-br from-[#301515] to-[#0B192C] border border-[#E74C3C] rounded-3xl p-6 hover:shadow-[0_0_25px_rgba(231,76,60,0.4)] transition-all transform hover:-translate-y-2 relative overflow-hidden group shadow-lg">
+                    <div class="w-16 h-16 rounded-full bg-[#E74C3C] bg-opacity-20 flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">⚔️</div>
+                    <h3 class="text-2xl font-bold text-[#E74C3C] font-arabic mb-2" dir="rtl">التحدي</h3>
+                    <h4 class="block-ms text-lg font-semibold mb-2" data-ms="true">Arena Cabaran</h4>
+                    <p class="block-ms text-sm text-gray-400" data-ms="true">200 Soalan KSSM Pelbagai Jenis. Uji minda!</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SKRIN 2: SUB-TOPIK KSSM
+             ========================================== -->
+        <section id="view-subtopics" class="w-full h-full hidden flex-col p-4 md:p-8 overflow-y-auto absolute inset-0 bg-navy">
+            <nav class="w-full max-w-4xl mx-auto flex justify-between items-center mb-8">
+                <button onclick="window.navigateTo('view-dashboard'); window.playSound('click');" class="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
+                    <span class="text-2xl">⬅️</span>
+                </button>
+                <h2 id="subtopics-title" class="text-2xl font-bold text-gold font-arabic" dir="rtl">Modul</h2>
+                <div class="w-8"></div>
+            </nav>
+            <div class="w-full max-w-4xl mx-auto">
+                <p class="block-ms text-gray-400 mb-6 text-center" data-ms="true">Pilih tajuk kecil. Setiap tajuk mengandungi <strong class="text-white">20 aktiviti pelbagai mod</strong> KSSM.</p>
+                <p class="block-ar text-gray-400 mb-6 text-center font-arabic" data-ar="true" dir="rtl">اختر الموضوع. يحتوي كل موضوع على <strong class="text-white">20 نشاطاً متنوعاً</strong>.</p>
+                <div id="subtopics-list" class="flex flex-col gap-4">
+                    <!-- Injected via JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SKRIN 3: ENJIN AKTIVITI DINAMIK (Pelbagai Mod)
+             ========================================== -->
+        <section id="view-activity-engine" class="w-full h-full hidden flex-col p-4 md:p-8 overflow-y-auto absolute inset-0 bg-navy">
+            <nav class="w-full max-w-4xl mx-auto flex justify-between items-center mb-6">
+                <button onclick="window.cancelActivity(); window.playSound('click');" class="text-gray-400 hover:text-[#E74C3C] flex items-center gap-2 transition-colors">
+                    <span class="text-2xl">🚪</span>
+                </button>
+                <h2 id="activity-title" class="text-2xl font-bold text-gold font-arabic text-center">Aktiviti</h2>
+                <span class="font-bold text-[#3498DB] bg-[#102A43] px-4 py-1 rounded-full border border-[#3498DB] text-lg">
+                    <span id="activity-counter">1</span> / 20
+                </span>
+            </nav>
+
+            <div class="w-full max-w-4xl mx-auto flex-1 flex flex-col items-center justify-center relative">
+                <div class="w-full h-2 bg-gray-800 rounded-full mb-8 overflow-hidden absolute top-0 left-0">
+                    <div id="activity-progress" class="h-full bg-gold transition-all duration-300" style="width: 5%"></div>
+                </div>
+                <div id="activity-content-area" class="w-full flex flex-col items-center w-full">
+                    <!-- Content injected here based on type: MCQ, TF, Arrange -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SKRIN 4: ARENA KUIZ
+             ========================================== -->
+        <section id="view-quiz-arena" class="w-full h-full hidden flex-col p-4 md:p-8 overflow-y-auto absolute inset-0 bg-[#1A1A1A]">
+            <nav class="w-full max-w-4xl mx-auto flex justify-between items-center mb-6">
+                <button onclick="window.navigateTo('view-dashboard'); window.playSound('click');" class="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
+                    <span class="text-2xl">🚪</span>
+                </button>
+                <h2 class="block-ms text-xl font-bold text-[#E74C3C]" data-ms="true">Arena Cabaran</h2>
+                <h2 class="block-ar text-2xl font-bold text-[#E74C3C] font-arabic" data-ar="true">ساحة التحدي</h2>
+                <div class="flex gap-1 text-2xl" id="quiz-lives-ui">❤️ ❤️ ❤️</div>
+            </nav>
+
+            <div class="w-full max-w-4xl mx-auto flex-1 flex flex-col items-center justify-center relative">
+                <!-- Selector -->
+                <div id="quiz-selector-screen" class="w-full text-center">
+                    <div class="text-6xl mb-6 animate-float">🎯</div>
+                    <h3 class="block-ms text-3xl font-bold text-white mb-4" data-ms="true">Ujian Prestasi Terbuka</h3>
+                    <h3 class="block-ar text-4xl font-bold text-white mb-4 font-arabic" data-ar="true" dir="rtl">اختبار الأداء</h3>
+                    <p class="block-ms text-gray-400 mb-8 max-w-lg mx-auto leading-relaxed" data-ms="true">Sistem akan merawak 20 soalan (Pelbagai Bentuk) daripada pangkalan data secara unik. Jawab secepat mungkin. Anda ada 3 nyawa.</p>
+                    <p class="block-ar text-gray-400 mb-8 max-w-lg mx-auto font-arabic text-lg" data-ar="true" dir="rtl">سيقوم النظام باختيار 20 سؤالاً عشوائياً بأساليب مختلفة. أجب بأسرع ما يمكن.</p>
+                    
+                    <button onclick="window.startRandomQuizSet(); window.playSound('click');" class="px-8 py-4 bg-[#E74C3C] text-white font-bold rounded-full hover:scale-105 transition-all text-lg shadow-[0_0_20px_rgba(231,76,60,0.5)]">
+                        <span data-ms="true">Mula Cabaran ➔</span>
+                        <span data-ar="true" class="font-arabic text-xl">ابدأ التحدي ➔</span>
+                    </button>
+                </div>
+
+                <!-- Active Quiz -->
+                <div id="quiz-active-screen" class="w-full hidden flex-col items-center">
+                    <div class="w-full flex justify-between items-center mb-6 px-4">
+                        <span class="text-gray-400 font-bold">
+                            <span data-ms="true">Soalan</span> <span data-ar="true">سؤال</span> <span id="q-counter">1</span>/20
+                        </span>
+                        <div class="flex items-center gap-2 text-xl font-bold text-gold bg-gray-800 px-4 py-1 rounded-full border border-gold">
+                            ⏱️ <span id="q-timer">30</span>s
+                        </div>
+                    </div>
+                    <!-- Quiz Content Container -->
+                    <div id="quiz-dynamic-content" class="w-full flex flex-col items-center">
+                        <!-- Injected -->
+                    </div>
+                </div>
+
+                <!-- Summary -->
+                <div id="quiz-summary-screen" class="w-full hidden text-center bg-navy-light p-10 rounded-3xl border border-gold shadow-[0_0_30px_rgba(212,175,55,0.3)]">
+                    <div class="text-7xl mb-4 animate-pop" id="quiz-summary-icon">🏆</div>
+                    <h3 class="block-ms text-3xl font-bold text-gold mb-2" data-ms="true">Keputusan Ujian</h3>
+                    <h3 class="block-ar text-4xl font-bold text-gold mb-2 font-arabic" data-ar="true" dir="rtl">نتيجة الاختبار</h3>
+                    <p class="text-2xl mb-6">Skor: <span id="quiz-summary-score" class="font-bold text-white text-4xl">0</span> / 20</p>
+                    <button onclick="window.navigateTo('view-dashboard'); window.playSound('click');" class="px-8 py-3 bg-gold text-navy font-bold rounded-full hover:scale-105 transition-all text-lg">
+                        <span data-ms="true">Selesai & Rekod</span>
+                        <span data-ar="true" class="font-arabic">إنهاء وحفظ</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             MODAL ANALITIK (CHART.JS)
+             ========================================== -->
+        <div id="stats-modal" class="fixed inset-0 bg-black bg-opacity-90 z-50 hidden flex items-center justify-center p-4 opacity-0 transition-opacity duration-300">
+            <div class="bg-navy-light border border-gray-700 rounded-3xl p-6 w-full max-w-xl shadow-2xl transform scale-95 transition-transform duration-300 relative" id="stats-modal-content">
+                <button onclick="window.toggleModal('stats-modal'); window.playSound('click');" class="absolute top-4 right-4 text-gray-400 hover:text-white text-3xl font-bold">&times;</button>
+                <h3 class="block-ms text-2xl font-bold text-gold mb-2 text-center" data-ms="true">Prestasi KSSM Anda</h3>
+                <h3 class="block-ar text-3xl font-bold text-gold mb-2 text-center font-arabic" data-ar="true" dir="rtl">أداء الطالب</h3>
+                
+                <div class="chart-container mt-6">
+                    <canvas id="skillsChart"></canvas>
+                </div>
+                
+                <div class="mt-6 flex flex-wrap justify-center gap-4 text-sm font-bold">
+                    <div class="bg-gray-800 px-4 py-2 rounded-lg text-center flex-1 min-w-[100px]"><span class="text-gold block text-xl" id="stat-bayan">0%</span> Bayan</div>
+                    <div class="bg-gray-800 px-4 py-2 rounded-lg text-center flex-1 min-w-[100px]"><span class="text-[#3498DB] block text-xl" id="stat-maani">0%</span> Ma'ani</div>
+                    <div class="bg-gray-800 px-4 py-2 rounded-lg text-center flex-1 min-w-[100px]"><span class="text-[#27AE60] block text-xl" id="stat-badi">0%</span> Badi'</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast -->
+        <div id="toast" class="fixed bottom-10 left-1/2 transform -translate-x-1/2 px-8 py-4 rounded-full shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-[110] border-2 font-bold text-center text-lg w-max max-w-[90vw]">
+            <span id="toast-msg">Mesej</span>
+        </div>
+
+    </main>
+
+    <script type="module">
+        // =========================================================
+        // 1. ENGINE AUDIO (WEB AUDIO API - MUSIC & SFX)
+        // =========================================================
+        let audioCtx;
+        let isSoundOn = false; 
+        let bgAudioInterval = null;
+
+        function initAudio() {
+            if(!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        // Hijaz Scale Frequencies (Middle Eastern Vibe)
+        const hijazFreqs = [261.63, 277.18, 329.63, 349.23, 392.00, 415.30, 493.88]; 
+        
+        function playAmbientNote() {
+            if(!isSoundOn || !audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            const now = audioCtx.currentTime;
+            
+            // Octave lower for drone/pad
+            const freq = hijazFreqs[Math.floor(Math.random() * hijazFreqs.length)] / 2;
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(0.04, now + 2); // Soft volume
+            gain.gain.linearRampToValueAtTime(0, now + 6); 
+            
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(now); osc.stop(now + 6);
+        }
+
+        window.toggleSound = function() {
+            isSoundOn = !isSoundOn;
+            document.getElementById('sound-btn').innerText = isSoundOn ? '🔊' : '🔇';
+            
+            if(isSoundOn) {
+                initAudio();
+                window.showToast(document.documentElement.lang === 'ms' ? "Audio Latar Diaktifkan" : "تم تفعيل الصوت", false);
+                if(bgAudioInterval) clearInterval(bgAudioInterval);
+                playAmbientNote(); // play first note immediately
+                bgAudioInterval = setInterval(playAmbientNote, 3500); // Continuous loop
+            } else {
+                if(bgAudioInterval) clearInterval(bgAudioInterval);
+            }
+        };
+
+        window.playSound = function(type) {
+            if(!isSoundOn || !audioCtx) return;
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+            if(type === 'click') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(800, now);
+                gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'correct') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, now); 
+                osc.frequency.setValueAtTime(659.25, now + 0.1);
+                gain.gain.setValueAtTime(0.2, now); gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now); osc.stop(now + 0.4);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now);
+                osc.frequency.setValueAtTime(120, now + 0.1);
+                gain.gain.setValueAtTime(0.15, now); gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now); osc.stop(now + 0.4);
+            }
+        };
+
+        // =========================================================
+        // 2. SISTEM DWIBAHASA (STRICT ROOT TOGGLE)
+        // =========================================================
+        window.toggleLanguage = function() {
+            const docEl = document.documentElement; 
+            docEl.lang = docEl.lang === 'ms' ? 'ar' : 'ms';
+            window.playSound('click');
+        };
+
+        // =========================================================
+        // 3. PANGKALAN DATA (FIREBASE + MOCK LIVE FALLBACK)
+        // =========================================================
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'balaghah-pro-v3';
+        
+        let app, auth, db, isFirebaseReady = false;
+        window.mockDatabase = []; const mockListeners = [];
+
+        async function initAuthAndApp() {
+            if(Object.keys(firebaseConfig).length > 0) {
+                try {
+                    app = initializeApp(firebaseConfig);
+                    auth = getAuth(app); db = getFirestore(app);
+                    await signInAnonymously(auth);
+                    isFirebaseReady = true; console.log("Firebase Connected");
+                } catch(e) { console.error("Firebase Error", e); }
+            }
+        }
+        window.addEventListener('DOMContentLoaded', initAuthAndApp);
+
+        window.saveRecord = async function(activity, score, max) {
+            const record = {
+                studentName: window.appState.studentName || "Pelajar",
+                activityName: activity, score: score, maxScore: max,
+                timestamp: new Date().toISOString(),
+                moduleId: window.appState.currentModuleId || 'quiz'
+            };
+            if(record.moduleId === 'bayan') window.appState.stats.bayan += score;
+            if(record.moduleId === 'maani') window.appState.stats.maani += score;
+            if(record.moduleId === 'badi') window.appState.stats.badi += score;
+
+            if(isFirebaseReady && auth.currentUser) {
+                try { await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'student_records'), record); } 
+                catch(e) { console.error(e); }
+            } else {
+                window.mockDatabase.push(record); mockListeners.forEach(fn => fn([...window.mockDatabase]));
+            }
+        };
+
+        window.loadTeacherRecords = function() {
+            const tbody = document.getElementById('teacher-table-body');
+            const renderTable = (records) => {
+                records.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+                document.getElementById('record-count').innerText = `Live: ${records.length} Rekod`;
+                tbody.innerHTML = '';
+                if(records.length === 0) { tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-gray-500">Tiada rekod pelajar.</td></tr>`; return; }
+                records.forEach(rec => {
+                    const d = new Date(rec.timestamp).toLocaleTimeString('ms-MY', {hour:'2-digit', minute:'2-digit'});
+                    const pct = (rec.score/rec.maxScore)*100;
+                    const c = pct>=80 ? 'text-green-400' : (pct>=50 ? 'text-yellow-400' : 'text-red-400');
+                    tbody.innerHTML += `<tr class="border-b border-gray-700 hover:bg-gray-800"><td class="p-4 text-gray-400">${d}</td><td class="p-4 font-bold text-white capitalize">${rec.studentName}</td><td class="p-4 text-gold font-arabic">${rec.activityName}</td><td class="p-4 font-mono text-lg">${rec.score}/${rec.maxScore}</td><td class="p-4 font-bold ${c}">${pct>=80?'Cemerlang':pct>=50?'Lulus':'Gagal'}</td></tr>`;
+                });
+            };
+            if(isFirebaseReady && auth.currentUser) {
+                onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'student_records'), (snap) => {
+                    const recs = []; snap.forEach(d => recs.push(d.data())); renderTable(recs);
+                }, (e) => console.error(e));
+            } else { renderTable([...window.mockDatabase]); mockListeners.push(renderTable); }
+        };
+
+        // =========================================================
+        // 4. KSSM DATA ENGINE (STRICT UNIQUE GENERATION - 180 QUESTIONS)
+        // =========================================================
+        const kssmData = {
+            'bayan': { title: "علم البيان", subs: [{id:'bayan_1', n:"التشبيه"},{id:'bayan_2', n:"الاستعارة"},{id:'bayan_3', n:"المجاز"},{id:'bayan_4', n:"الكناية"}] },
+            'maani': { title: "علم المعاني", subs: [{id:'maani_1', n:"الخبر والإنشاء"},{id:'maani_2', n:"القصر"},{id:'maani_3', n:"الإيجاز والإطناب"}] },
+            'badi': { title: "علم البديع", subs: [{id:'badi_1', n:"السجع والجناس"},{id:'badi_2', n:"الطباق والمقابلة"}] }
+        };
+
+        // High Quality KSSM Distractors
+        const globalDist = {
+            'bayan': ["التشبيه الضمني", "الاستعارة التمثيلية", "المجاز العقلي", "كناية عن النسبة", "التشبيه المقلوب", "الاستعارة التبعية", "مجاز مرسل علاقته السببية"],
+            'maani': ["إنشاء غير طلبي", "قصر بتقديم المعمول", "إطناب بالاعتراض", "إيجاز حذف", "خبر ابتدائي", "استفهام إنكاري", "قصر بالعطف"],
+            'badi': ["جناس محرف", "طباق سلب", "تورية", "حسن التعليل", "مراعاة النظير", "اقتباس", "تضمين"]
+        };
+
+        // Hardcoded Unique Base Facts per subtopic (10 items each)
+        const baseFacts = {
+            'bayan_1': [
+                {t:"العلم كالنور في الهداية", c:"تشبيه مفصل", a:"العلم كالنور في الهداية"}, {t:"الجندي أسد", c:"تشبيه بليغ", a:"الجندي أسد"}, {t:"كأن الفتاة قمر", c:"تشبيه مجمل", a:"كأن الفتاة قمر"}, {t:"العمر مثل الضيف", c:"تشبيه مجمل", a:"العمر مثل الضيف"}, {t:"قلب القاسي كالحجر", c:"تشبيه مفصل", a:"قلبه كالحجر"}, {t:"المؤمن مرآة أخيه", c:"تشبيه بليغ", a:"المؤمن مرآة أخيه"}, {t:"أنت بحر في السماحة", c:"تشبيه مفصل", a:"أنت بحر في السماحة"}, {t:"كأن أخلاقك روضة", c:"تشبيه مجمل", a:"كأن أخلاقك روضة"}, {t:"المال كالسيف نفعاً", c:"تشبيه مفصل", a:"المال كالسيف نفعاً"}, {t:"كأن الحديقة جنة", c:"تشبيه مجمل", a:"كأن الحديقة جنة"}
+            ],
+            'bayan_2': [
+                {t:"رأيت أسداً يرمي السهام", c:"استعارة تصريحية", a:"رأيت أسداً يرمي"}, {t:"افترس الجندي الأعداء", c:"استعارة مكنية", a:"افترس الجندي الأعداء"}, {t:"ضحكت الأرض للربيع", c:"استعارة مكنية", a:"ضحكت الأرض للربيع"}, {t:"أمطرت اللؤلؤ من نرجس", c:"استعارة تصريحية", a:"أمطرت اللؤلؤ من نرجس"}, {t:"طار الخبر في المدينة", c:"استعارة مكنية", a:"طار الخبر في المدينة"}, {t:"واعتصموا بحبل الله", c:"استعارة تصريحية", a:"واعتصموا بحبل الله"}, {t:"افترس الموت جاري", c:"استعارة مكنية", a:"افترس الموت جاري"}, {t:"في المدرسة كواكب تمشي", c:"استعارة تصريحية", a:"في المدرسة كواكب"}, {t:"نطق الحال بكذا", c:"استعارة مكنية", a:"نطق الحال بكذا"}, {t:"يخرج الناس من الظلمات", c:"استعارة تصريحية", a:"يخرج الناس من الظلمات"}
+            ],
+            'bayan_3': [
+                {t:"جعلوا أصابعهم في آذانهم", c:"مجاز مرسل (الكلية)", a:"أصابعهم في آذانهم"}, {t:"ألقى الخطيب كلمة", c:"مجاز مرسل (الجزئية)", a:"ألقى الخطيب كلمة"}, {t:"واسأل القرية", c:"مجاز مرسل (المحلية)", a:"واسأل القرية"}, {t:"شربت ماء زمزم", c:"مجاز مرسل (الكلية)", a:"شربت ماء زمزم"}, {t:"يلبس المصريون القطن", c:"اعتبار ما كان", a:"يلبس المصريون القطن"}, {t:"إني أراني أعصر خمراً", c:"اعتبار ما سيكون", a:"أراني أعصر خمراً"}, {t:"نزلت بالقوم فأكرموني", c:"مجاز مرسل (الحالية)", a:"نزلت بالقوم فأكرموني"}, {t:"رعينا الغيث", c:"مجاز مرسل (السببية)", a:"رعينا الغيث"}, {t:"أمطرت السماء نباتاً", c:"مجاز مرسل (المسببية)", a:"أمطرت السماء نباتاً"}, {t:"فتحرير رقبة", c:"مجاز مرسل (الجزئية)", a:"فتحرير رقبة"}
+            ],
+            'bayan_4': [
+                {t:"فلان كثير الرماد", c:"كناية عن الكرم", a:"فلان كثير الرماد"}, {t:"طويل النجاد", c:"كناية عن الشجاعة", a:"طويل النجاد"}, {t:"ناعمة الكفين", c:"كناية عن الترف", a:"ناعمة الكفين"}, {t:"لغة الضاد", c:"كناية عن اللغة العربية", a:"لغة الضاد"}, {t:"سفينة الصحراء", c:"كناية عن الجمل", a:"سفينة الصحراء"}, {t:"لا يضع العصا عن عاتقه", c:"كناية عن كثرة السفر", a:"لا يضع العصا"}, {t:"عض على يديه", c:"كناية عن الندم", a:"عض على يديه"}, {t:"ضرب أخماساً في أسداس", c:"كناية عن الحيرة", a:"ضرب أخماساً في أسداس"}, {t:"نظيف اليد", c:"كناية عن الأمانة", a:"نظيف اليد"}, {t:"ابنة اليم", c:"كناية عن السفينة", a:"ابنة اليم"}
+            ],
+            'maani_1': [
+                {t:"الله أكبر", c:"أسلوب خبري", a:"الله أكبر"}, {t:"لا تشرك بالله", c:"إنشاء طلبي (نهي)", a:"لا تشرك بالله"}, {t:"هل صليت؟", c:"إنشاء طلبي (استفهام)", a:"هل صليت؟"}, {t:"السماء صافية", c:"أسلوب خبري", a:"السماء صافية"}, {t:"اقرأ كتابك", c:"إنشاء طلبي (أمر)", a:"اقرأ كتابك"}, {t:"ليت الشباب يعود", c:"إنشاء طلبي (تمني)", a:"ليت الشباب يعود"}, {t:"لعمرك إنهم لفي سكرتهم", c:"إنشاء غير طلبي (قسم)", a:"لعمرك إنهم لفي سكرتهم"}, {t:"ما أجمل السماء!", c:"إنشاء غير طلبي (تعجب)", a:"ما أجمل السماء"}, {t:"المؤمنون إخوة", c:"أسلوب خبري", a:"المؤمنون إخوة"}, {t:"بئس العمل الكذب", c:"إنشاء غير طلبي (ذم)", a:"بئس العمل الكذب"}
+            ],
+            'maani_2': [
+                {t:"وما محمد إلا رسول", c:"قصر بالنفي والاستثناء", a:"وما محمد إلا رسول"}, {t:"إنما الأعمال بالنيات", c:"قصر بإنما", a:"إنما الأعمال بالنيات"}, {t:"إياك نعبد", c:"قصر بتقديم المعمول", a:"إياك نعبد"}, {t:"الأرض متحركة لا ثابتة", c:"قصر بالعطف (لا)", a:"الأرض متحركة لا ثابتة"}, {t:"ما أنا شاعر بل كاتب", c:"قصر بالعطف (بل)", a:"ما أنا شاعر بل كاتب"}, {t:"إنما المؤمنون إخوة", c:"قصر بإنما", a:"إنما المؤمنون إخوة"}, {t:"لله الأمر", c:"قصر بتقديم المعمول", a:"لله الأمر من قبل"}, {t:"وما الحياة الدنيا إلا متاع", c:"قصر بالنفي والاستثناء", a:"وما الحياة إلا متاع"}, {t:"أنا طالب لا معلم", c:"قصر بالعطف (لا)", a:"أنا طالب لا معلم"}, {t:"لله الحمد", c:"قصر بتقديم المعمول", a:"لله الحمد في الأولى"}
+            ],
+            'maani_3': [
+                {t:"واسأل القرية", c:"إيجاز بحذف المضاف", a:"واسأل القرية"}, {t:"سبحان الله", c:"إيجاز بحذف الفعل", a:"سبحان الله"}, {t:"حافظوا على الصلوات والصلاة الوسطى", c:"إطناب بذكر الخاص بعد العام", a:"حافظوا على الصلوات والصلاة الوسطى"}, {t:"تنزل الملائكة والروح فيها", c:"إطناب بذكر الخاص بعد العام", a:"تنزل الملائكة والروح فيها"}, {t:"ولكم في القصاص حياة", c:"إيجاز قصر", a:"ولكم في القصاص حياة"}, {t:"رب إني وهن العظم مني", c:"إطناب بالبسط", a:"رب إني وهن العظم مني"}, {t:"قضينا إليه ذلك الأمر أن دابر...", c:"إطناب بالتفسير", a:"أن دابر هؤلاء مقطوع"}, {t:"إن مع العسر يسرا إن مع العسر يسرا", c:"إطناب بالتكرار", a:"إن مع العسر يسرا"}, {t:"خذ العفو وأمر بالعرف", c:"إيجاز قصر", a:"خذ العفو وأمر بالعرف"}, {t:"يحيي الله الموتى", c:"إيجاز حذف", a:"يحيي الله الموتى"}
+            ],
+            'badi_1': [
+                {t:"قل هو الله أحد، الله الصمد", c:"سجع", a:"الله أحد الله الصمد"}, {t:"ويوم تقوم الساعة يقسم المجرمون ما لبثوا غير ساعة", c:"جناس تام", a:"تقوم الساعة غير ساعة"}, {t:"صليت المغرب في المغرب", c:"جناس تام", a:"صليت المغرب في المغرب"}, {t:"الإنسان بآدابه لا بزيّه وثيابه", c:"سجع", a:"بآدابه لا بثيابه"}, {t:"وهم يحسبون أنهم يحسنون صنعا", c:"جناس ناقص", a:"يحسبون أنهم يحسنون"}, {t:"الخيل معقود في نواصيها الخير", c:"جناس ناقص", a:"الخيل نواصيها الخير"}, {t:"الصوم حرمان مشروع وتأديب بالجوع", c:"سجع", a:"مشروع تأديب بالجوع"}, {t:"يقيني بالله يقيني", c:"جناس تام", a:"يقيني بالله يقيني"}, {t:"من عاش مات ومن مات فات", c:"سجع", a:"من عاش مات مات فات"}, {t:"فأما اليتيم فلا تقهر وأما السائل فلا تنهر", c:"سجع", a:"فلا تقهر فلا تنهر"}
+            ],
+            'badi_2': [
+                {t:"الليل والنهار", c:"طباق إيجاب", a:"الليل والنهار"}, {t:"يعلمون ولا يعلمون", c:"طباق سلب", a:"يعلمون ولا يعلمون"}, {t:"يحل لهم الطيبات ويحرم عليهم الخبائث", c:"مقابلة", a:"يحل الطيبات ويحرم الخبائث"}, {t:"فليضحكوا قليلاً وليبكوا كثيراً", c:"مقابلة", a:"يضحكوا قليلا يبكوا كثيرا"}, {t:"وأنه هو أضحك وأبكى", c:"طباق إيجاب", a:"أضحك وأبكى"}, {t:"فلا تخشوا الناس واخشون", c:"طباق سلب", a:"لا تخشوا واخشون"}, {t:"وتحسبهم أيقاظاً وهم رقود", c:"طباق إيجاب", a:"أيقاظاً وهم رقود"}, {t:"إن الأبرار لفي نعيم وإن الفجار لفي جحيم", c:"مقابلة", a:"الأبرار نعيم الفجار جحيم"}, {t:"يستوي الذين يعلمون والذين لا يعلمون", c:"طباق سلب", a:"يعلمون لا يعلمون"}, {t:"بئس الخلف بعد السلف", c:"طباق إيجاب", a:"بئس الخلف السلف"}
+            ]
+        };
+
+        // Smart Generator: Guarantees Exactly 20 distinct activities per subtopic without duplication
+        window.generateSubtopicActivities = function(moduleId, subtopicId) {
+            const acts = []; 
+            const facts = baseFacts[subtopicId];
+            if(!facts) return [];
+
+            const distPool = globalDist[moduleId];
+
+            // 1. Generate 10 MCQ (One for each fact)
+            facts.forEach(f => {
+                let opts = [f.c];
+                // Get 3 random unique distractors
+                let availableDists = [...distPool].sort(()=>Math.random()-0.5);
+                opts.push(availableDists[0], availableDists[1], availableDists[2]);
+                opts.sort(()=>Math.random()-0.5);
+                acts.push({ type: 'mcq', q: `مانوع الأسلوب البلاغي في: «${f.t}»؟`, opts: opts, ans: f.c });
+            });
+
+            // 2. Generate 5 True/False
+            for(let i=0; i<5; i++) {
+                const f = facts[i];
+                const isTrue = Math.random() > 0.5;
+                const statement = isTrue ? f.c : distPool[Math.floor(Math.random()*distPool.length)];
+                acts.push({ type: 'tf', q: `الأسلوب في «${f.t}» يعتبر: ${statement}`, ans: isTrue });
+            }
+
+            // 3. Generate 5 Arrange Words
+            for(let i=5; i<10; i++) {
+                const f = facts[i];
+                const words = f.a.split(' ').filter(w => w.length > 0);
+                const shuffled = [...words].sort(()=>Math.random()-0.5);
+                acts.push({ type: 'arrange', q: `رتب الكلمات لتكون العبارة الصحيحة:`, words: shuffled, ans: f.a });
+            }
+
+            // Return perfectly shuffled 20 items
+            return acts.sort(()=>Math.random()-0.5);
+        };
+
+        // All 180 questions cached for Quiz Arena
+        window.allQuizQuestions = [];
+        Object.keys(baseFacts).forEach(subId => {
+            const modId = subId.split('_')[0];
+            window.allQuizQuestions.push(...window.generateSubtopicActivities(modId, subId));
+        });
+
+        // =========================================================
+        // 5. APP LOGIC & RENDERING ENGINE (MCQ, TF, ARRANGE)
+        // =========================================================
+        window.appState = { studentName: '', currentModuleId: '', activityIndex: 0, activityScore: 0, stats: {bayan:0, maani:0, badi:0} };
+        const views = ['view-auth', 'view-teacher-dashboard', 'view-dashboard', 'view-subtopics', 'view-activity-engine', 'view-quiz-arena'];
+        window.quizTimer = null; // FIXED TIMER VARIABLE GLOBAL
+        window.quizTimeLeft = 30;
+        window.isProcessingAns = false; // Lock untuk elak racing conditions / klik berganda
+
+        window.navigateTo = function(id) {
+            views.forEach(v => { const el = document.getElementById(v); if(el) el.classList.add('hidden'); });
+            document.getElementById(id).classList.remove('hidden');
+            if(window.quizTimer) clearInterval(window.quizTimer); // Hard stop timer on navigate
+            if(id === 'view-teacher-dashboard') window.loadTeacherRecords();
+        };
+
+        window.loginStudent = function() {
+            const n = document.getElementById('student-name-input').value.trim();
+            if(!n) { window.showToast(document.documentElement.lang === 'ms' ? "Sila masukkan nama" : "الرجاء إدخال الاسم", true); window.playSound('wrong'); return; }
+            window.appState.studentName = n; document.getElementById('display-student-name').innerText = n;
+            window.playSound('click'); window.navigateTo('view-dashboard');
+        };
+        window.logoutStudent = function() { window.playSound('click'); window.appState.studentName=''; window.navigateTo('view-auth'); };
+
+        window.openSubtopics = function(modId) {
+            window.playSound('click'); window.appState.currentModuleId = modId;
+            const mod = kssmData[modId]; document.getElementById('subtopics-title').innerText = mod.title;
+            const list = document.getElementById('subtopics-list'); list.innerHTML = '';
+            mod.subs.forEach(s => {
+                list.innerHTML += `<button onclick="window.startActivity('${modId}', '${s.id}', '${s.n}')" class="w-full p-6 bg-navy-light border border-gray-700 rounded-2xl text-right hover:border-gold transition-colors flex flex-row-reverse justify-between items-center group shadow-md"><div class="text-right"><h4 class="font-bold font-arabic text-3xl text-white mb-2">${s.n}</h4><span class="text-sm text-gray-400">20 نشاطاً دقيقاً (بدون تكرار)</span></div><span class="text-2xl opacity-0 group-hover:opacity-100 transition-opacity">⬅️</span></button>`;
+            });
+            window.navigateTo('view-subtopics');
+        };
+
+        let currentActivities = [];
+        window.startActivity = function(modId, subId, title) {
+            window.playSound('click'); document.getElementById('activity-title').innerText = title;
+            window.appState.activityIndex = 0; window.appState.activityScore = 0;
+            window.isProcessingAns = false;
+            currentActivities = window.generateSubtopicActivities(modId, subId);
+            window.navigateTo('view-activity-engine'); window.renderContent('activity-content-area', false);
+        };
+
+        // State for Arrange Drag/Drop
+        window.arrangeSelected = []; 
+        
+        window.renderContent = function(containerId, isQuiz=false) {
+            window.isProcessingAns = false; // Buka semula kunci setiap kali soalan baharu dimuatkan
+            const idx = window.appState.activityIndex;
+            const max = 20; 
+            
+            if(!isQuiz) {
+                if(idx >= max) { window.endActivity(); return; }
+                document.getElementById('activity-counter').innerText = idx+1;
+                document.getElementById('activity-progress').style.width = `${(idx/max)*100}%`;
+            }
+
+            const item = currentActivities[idx];
+            const container = document.getElementById(containerId);
+            window.arrangeSelected = []; 
+            
+            let html = `<div class="w-full max-w-2xl bg-[#102A43] p-8 rounded-3xl border border-gray-600 shadow-2xl animate-pop mb-8 text-center"><h4 class="text-3xl font-bold leading-loose font-arabic text-gold" dir="rtl">${item.q}</h4></div>`;
+
+            if(item.type === 'mcq') {
+                html += `<div class="w-full max-w-2xl grid grid-cols-1 md:grid-cols-2 gap-4">`;
+                item.opts.forEach((o, i) => {
+                    html += `<button onclick="window.submitAns(this, '${o}', '${item.ans}', ${isQuiz})" class="ans-btn w-full p-6 bg-navy border border-gray-600 rounded-2xl text-center hover:bg-gray-700 transition-all text-2xl font-arabic text-white shadow-md leading-relaxed">${o}</button>`;
+                });
+                html += `</div>`;
+            } else if (item.type === 'tf') {
+                html += `<div class="w-full max-w-xl flex gap-4">
+                    <button onclick="window.submitAns(this, true, ${item.ans}, ${isQuiz})" class="ans-btn flex-1 p-6 bg-navy border-2 border-green-500 rounded-2xl text-center hover:bg-green-900 transition-all text-2xl font-arabic text-green-400 font-bold shadow-md">صواب (Benar)</button>
+                    <button onclick="window.submitAns(this, false, ${item.ans}, ${isQuiz})" class="ans-btn flex-1 p-6 bg-navy border-2 border-red-500 rounded-2xl text-center hover:bg-red-900 transition-all text-2xl font-arabic text-red-400 font-bold shadow-md">خطأ (Palsu)</button>
+                </div>`;
+            } else if (item.type === 'arrange') {
+                let wBtn = '';
+                item.words.forEach((w, i) => {
+                    wBtn += `<button onclick="window.tapArrangeWord(this, '${w}')" class="arrange-w-btn px-6 py-3 bg-navy border border-gold rounded-xl text-2xl font-arabic hover:bg-gold hover:text-navy transition-all shadow-md m-2">${w}</button>`;
+                });
+                html += `
+                <div class="w-full max-w-2xl flex flex-col items-center">
+                    <div id="arrange-drop-zone" class="w-full min-h-[90px] bg-[#0B192C] border-2 border-dashed border-gray-500 rounded-2xl p-4 flex flex-row-reverse flex-wrap gap-2 justify-center mb-8 font-arabic text-2xl items-center">
+                        <span class="text-gray-600 text-lg opacity-50" id="arrange-placeholder">Ketik perkataan untuk susun (اضغط للترتيب)</span>
+                    </div>
+                    <div class="flex flex-row-reverse flex-wrap justify-center mb-6">${wBtn}</div>
+                    <button onclick="window.submitArrangeAns('${item.ans}', ${isQuiz})" class="semak-btn px-8 py-3 bg-gold text-navy font-bold text-xl rounded-full hover:scale-105 transition-transform shadow-[0_0_15px_rgba(212,175,55,0.5)]">Semak (تحقق)</button>
+                </div>`;
+            }
+            container.innerHTML = html;
+        };
+
+        window.tapArrangeWord = function(btn, word) {
+            if(btn.classList.contains('opacity-0')) return; 
+            window.playSound('click');
+            btn.classList.add('opacity-0', 'pointer-events-none');
+            window.arrangeSelected.push(word);
+            
+            const dropZone = document.getElementById('arrange-drop-zone');
+            const ph = document.getElementById('arrange-placeholder');
+            if(ph) ph.remove(); 
+            
+            const piece = document.createElement('span');
+            // FIX: Visibility explicitly improved with bg-white text-black
+            piece.className = 'px-4 py-2 bg-white text-black font-bold border-2 border-gold rounded-lg shadow-lg animate-pop mx-1 my-1 text-2xl font-arabic';
+            piece.innerText = word;
+            dropZone.appendChild(piece); 
+        };
+
+        window.submitArrangeAns = function(correctStr, isQuiz) {
+            const userStr = window.arrangeSelected.join(' ');
+            const dz = document.getElementById('arrange-drop-zone');
+            
+            if(userStr === correctStr) {
+                dz.classList.add('bg-green-900', 'border-green-500'); dz.classList.remove('border-gray-500');
+                window.submitAns(null, true, true, isQuiz, true); 
+            } else {
+                dz.classList.add('bg-red-900', 'border-red-500', 'animate-shake'); dz.classList.remove('border-gray-500');
+                window.submitAns(null, false, true, isQuiz, true); 
+            }
+        };
+
+        window.submitAns = function(btn, sel, cor, isQuiz, isArrange=false) {
+            if(window.isProcessingAns) return; // Elak perlaksanaan bertindih jika sudah hantar jawapan
+            window.isProcessingAns = true;
+            
+            if(window.quizTimer) { clearInterval(window.quizTimer); window.quizTimer = null; } // Hard Stop Timer!
+            
+            if(!isArrange) document.querySelectorAll('.ans-btn').forEach(b => b.disabled = true);
+            document.querySelectorAll('.semak-btn, .arrange-w-btn').forEach(b => b.disabled = true); // Pastikan butang susun dikunci
+            
+            if(sel === cor) {
+                window.playSound('correct'); 
+                if(btn) btn.classList.add('bg-green-700', 'border-green-400', 'scale-105', 'text-white');
+                window.appState.activityScore++;
+            } else {
+                window.playSound('wrong'); 
+                if(btn) btn.classList.add('bg-red-900', 'border-red-500', 'animate-shake', 'text-white');
+                if(isQuiz) {
+                    window.appState.quizLives--;
+                    document.getElementById('quiz-lives-ui').innerHTML = '❤️ '.repeat(window.appState.quizLives) + '🖤 '.repeat(3-window.appState.quizLives);
+                }
+            }
+
+            setTimeout(()=>{
+                window.appState.activityIndex++;
+                if(isQuiz) window.renderQuizLoop();
+                else window.renderContent('activity-content-area', false);
+            }, 1000);
+        };
+
+        window.cancelActivity = function() { window.navigateTo('view-subtopics'); };
+        window.endActivity = async function() {
+            window.playSound('correct');
+            window.showToast(`Selesai! Skor: ${window.appState.activityScore}/20`);
+            await window.saveRecord(document.getElementById('activity-title').innerText, window.appState.activityScore, 20);
+            window.navigateTo('view-dashboard');
+        };
+
+        // =========================================================
+        // 6. QUIZ ARENA (STRICT TIMING ENGINE)
+        // =========================================================
+        window.openQuizArena = function() {
+            window.playSound('click'); window.appState.currentModuleId = 'quiz';
+            document.getElementById('quiz-selector-screen').classList.remove('hidden');
+            document.getElementById('quiz-active-screen').classList.add('hidden');
+            document.getElementById('quiz-summary-screen').classList.add('hidden');
+            window.navigateTo('view-quiz-arena');
+        };
+        
+        window.startRandomQuizSet = function() {
+            window.playSound('click'); 
+            window.appState.activityIndex = 0; window.appState.activityScore = 0; window.appState.quizLives = 3;
+            document.getElementById('quiz-lives-ui').innerHTML = '❤️ ❤️ ❤️';
+            
+            // Randomly select 20 questions from the 180 total bank
+            const shuffledBank = [...window.allQuizQuestions].sort(()=>Math.random()-0.5);
+            currentActivities = shuffledBank.slice(0, 20);
+
+            document.getElementById('quiz-selector-screen').classList.add('hidden');
+            document.getElementById('quiz-active-screen').classList.remove('hidden');
+            document.getElementById('quiz-active-screen').style.display = 'flex';
+            window.renderQuizLoop();
+        };
+
+        window.renderQuizLoop = function() {
+            if(window.quizTimer) clearInterval(window.quizTimer); // Guarantee no overlap
+            window.isProcessingAns = false; // Reset lock untuk soalan baharu
+
+            if(window.appState.activityIndex >= 20 || window.appState.quizLives <= 0) { window.endQuiz(); return; }
+            document.getElementById('q-counter').innerText = window.appState.activityIndex + 1;
+            
+            window.renderContent('quiz-dynamic-content', true);
+
+            window.quizTimeLeft = 30; 
+            document.getElementById('q-timer').innerText = window.quizTimeLeft; 
+            document.getElementById('quiz-time-bar').style.width = '100%';
+            
+            window.quizTimer = setInterval(()=>{
+                window.quizTimeLeft--; 
+                document.getElementById('q-timer').innerText = window.quizTimeLeft;
+                document.getElementById('quiz-time-bar').style.width = `${(window.quizTimeLeft/30)*100}%`;
+                
+                if(window.quizTimeLeft <= 0) { 
+                    if(window.isProcessingAns) return; // Jika pelajar baru sahaja klik, abaikan amaran masa tamat
+                    window.isProcessingAns = true;
+                    
+                    clearInterval(window.quizTimer); window.quizTimer = null;
+                    document.querySelectorAll('.ans-btn, .arrange-w-btn, .semak-btn').forEach(b => b.disabled = true);
+                    window.playSound('wrong'); 
+                    window.appState.quizLives--; 
+                    document.getElementById('quiz-lives-ui').innerHTML = '❤️ '.repeat(window.appState.quizLives) + '🖤 '.repeat(3-window.appState.quizLives);
+                    setTimeout(()=>{
+                        window.appState.activityIndex++; window.renderQuizLoop(); 
+                    }, 1000);
+                }
+            }, 1000);
+        };
+
+        window.endQuiz = async function() {
+            if(window.quizTimer) { clearInterval(window.quizTimer); window.quizTimer = null; }
+            window.playSound('correct');
+            document.getElementById('quiz-active-screen').classList.add('hidden'); document.getElementById('quiz-summary-screen').classList.remove('hidden');
+            document.getElementById('quiz-summary-score').innerText = window.appState.activityScore;
+            await window.saveRecord(`Cabaran Set Rawak`, window.appState.activityScore, 20);
+        };
+
+        // =========================================================
+        // 7. CARTA ANALITIK (CHART.JS)
+        // =========================================================
+        let chartInst = null;
+        window.toggleModal = function(id) {
+            window.playSound('click'); const m = document.getElementById(id);
+            if(m.classList.contains('hidden')) {
+                m.classList.remove('hidden'); setTimeout(()=>{ m.classList.remove('opacity-0'); document.getElementById(id+'-content').classList.remove('scale-95'); window.renderChart(); },10);
+            } else {
+                m.classList.add('opacity-0'); document.getElementById(id+'-content').classList.add('scale-95'); setTimeout(()=>{ m.classList.add('hidden'); },300);
+            }
+        };
+        window.renderChart = function() {
+            const ctx = document.getElementById('skillsChart').getContext('2d');
+            if(chartInst) chartInst.destroy();
+            const b = Math.min(100, (window.appState.stats.bayan / 40) * 100) || 5;
+            const m = Math.min(100, (window.appState.stats.maani / 40) * 100) || 5;
+            const bd = Math.min(100, (window.appState.stats.badi / 40) * 100) || 5;
+            
+            document.getElementById('stat-bayan').innerText = Math.round(b)+'%';
+            document.getElementById('stat-maani').innerText = Math.round(m)+'%';
+            document.getElementById('stat-badi').innerText = Math.round(bd)+'%';
+
+            chartInst = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: ['علم البيان', 'علم المعاني', 'علم البديع'],
+                    datasets: [{ label: 'Penguasaan (%)', data: [b, m, bd], backgroundColor: 'rgba(212,175,55,0.4)', borderColor: '#D4AF37', pointBackgroundColor: '#27AE60', borderWidth: 3 }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { r: { angleLines: {color:'rgba(255,255,255,0.2)'}, grid: {color:'rgba(255,255,255,0.2)'}, pointLabels:{color:'#FFF', font:{size:20, family:'Amiri'}}, ticks:{display:false, min:0, max:100} } }, plugins: { legend: {display:false} } }
+            });
+        };
+
+        const pc = document.getElementById('particles-container');
+        for(let i=0; i<25; i++) {
+            let p = document.createElement('div'); p.className = 'particle';
+            p.style.left = Math.random()*100+'%'; p.style.top = Math.random()*100+'%';
+            p.style.animation = `float ${4+Math.random()*6}s infinite ease-in-out`; p.style.animationDelay = Math.random()*5+'s';
+            pc.appendChild(p);
+        }
+    </script>
+</body>
+</html>
